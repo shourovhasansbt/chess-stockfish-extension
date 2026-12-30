@@ -1,0 +1,8 @@
+#sf-panel{position:fixed;right:14px;bottom:14px;z-index:99999;background:#1f2937;color:#f9fafb;
+  font:14px/1.45 system-ui,sans-serif;padding:10px 14px;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.45);
+  max-width:300px}
+#sf-panel b{color:#4ade80}
+#sf-body{margin-top:4px}
+.sf-pv{color:#9ca3af;font-size:12px}
+#sf-arrow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:30}
+wc-chess-board,.board{position:relative}

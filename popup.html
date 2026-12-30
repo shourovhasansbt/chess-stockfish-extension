@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Chess Stockfish Analyzer</title>
+<style>
+  body{width:372px;font:14px/1.45 system-ui,sans-serif;background:#111827;color:#f9fafb;margin:0;padding:12px;box-sizing:border-box}
+  h1{font-size:16px;margin:0 0 8px;color:#4ade80}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0}
+  input[type=range]{width:140px}
+  button{background:#16a34a;color:#fff;border:0;border-radius:6px;padding:7px 12px;cursor:pointer;font-weight:600}
+  button.secondary{background:#374151}
+  button:disabled{opacity:.5;cursor:default}
+  textarea{width:100%;box-sizing:border-box;background:#1f2937;color:#f9fafb;border:1px solid #374151;border-radius:6px;padding:6px;font:12px monospace}
+  .small{color:#9ca3af;font-size:12px}
+  label.small{display:block;margin:10px 0 4px}
+  #boardWrap{display:flex;gap:8px;align-items:stretch}
+  #board{position:relative;width:320px;height:320px;flex:none;border-radius:6px;overflow:hidden}
+  .sq{position:absolute;width:40px;height:40px;display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1;user-select:none}
+  .light{background:#f0d9b5}.dark{background:#b58863}
+  .sq.hl{box-shadow:inset 0 0 0 40px rgba(255,213,79,.55)}
+  .coord{position:absolute;font-size:9px;font-weight:700;pointer-events:none}
+  .piece-w{color:#fff;text-shadow:0 0 2px #000,0 1px 2px #000}
+  .piece-b{color:#111;text-shadow:0 0 2px rgba(255,255,255,.6)}
+  #arrow{position:absolute;inset:0;width:320px;height:320px;pointer-events:none;z-index:5}
+  #evalBar{width:18px;background:#111;border:1px solid #374151;border-radius:4px;position:relative;overflow:hidden}
+  #evalFill{position:absolute;bottom:0;left:0;right:0;background:#f9fafb;height:50%;transition:height .3s}
+  #evalText{writing-mode:vertical-rl;font-size:11px;color:#9ca3af;text-align:center}
+  #result{background:#1f2937;border-radius:8px;padding:9px 11px;margin:10px 0;min-height:40px}
+  #nav{display:flex;gap:6px;align-items:center}
+  #nav button{padding:5px 10px}
+  #posLabel{flex:1;text-align:center;font-size:12px;color:#d1d5db}
+  #moveList{max-height:190px;overflow-y:auto;background:#1f2937;border-radius:8px;padding:6px;margin-top:8px;display:none}
+  #moveList table{width:100%;border-collapse:collapse;font-size:13px}
+  #moveList td{padding:3px 5px;border-radius:4px;vertical-align:top}
+  #moveList td.num{color:#9ca3af;width:32px;text-align:right}
+  #moveList td.mv{cursor:pointer;width:44%}
+  #moveList td.mv:hover{background:#374151}
+  #moveList td.mv.active{background:#14532d}
+  .ev{color:#9ca3af;font-size:11px}
+  .best{color:#4ade80;font-weight:700}
+  .inacc{color:#facc15;font-weight:700}
+  .mistake{color:#fb923c;font-weight:700}
+  .blunder{color:#f87171;font-weight:700}
+  #progress{height:6px;background:#374151;border-radius:3px;overflow:hidden;display:none;margin:6px 0}
+  #progressFill{height:100%;background:#22c55e;width:0%}
+  .legend{font-size:11px;color:#9ca3af;margin-top:6px}
+</style></head><body>
+<h1>&#9822; Chess Stockfish Analyzer</h1>
+<div class="row"><label>Extension enabled</label><input type="checkbox" id="enabled"></div>
+<div class="row"><label>Depth: <b id="depthVal">18</b></label><input type="range" id="depth" min="8" max="26" step="1"></div>
+
+<div id="boardWrap">
+  <div id="board"><svg id="arrow" viewBox="0 0 800 800"></svg></div>
+  <div style="display:flex;flex-direction:column;gap:4px;align-items:center">
+    <div id="evalBar" style="flex:1"><div id="evalFill"></div></div>
+    <div id="evalText">0.00</div>
+  </div>
+</div>
+<div class="row" id="nav">
+  <button class="secondary" id="first" title="First position">|&lt;</button>
+  <button class="secondary" id="prev" title="Previous move">&lt;</button>
+  <span id="posLabel">Start position</span>
+  <button class="secondary" id="next" title="Next move">&gt;</button>
+  <button class="secondary" id="last" title="Last position">&gt;|</button>
+  <button class="secondary" id="flip" title="Flip board">Flip</button>
+</div>
+
+<div id="result">Open a Chess.com board, or analyze a FEN / PGN below.</div>
+
+<label class="small">FEN analysis</label>
+<textarea id="fen" rows="2" placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"></textarea>
+<div class="row"><button class="secondary" id="startPos">Start position</button><button id="analyzeFen">Analyze FEN</button></div>
+
+<label class="small">PGN game analysis (move by move)</label>
+<textarea id="pgn" rows="4" placeholder="Paste PGN here, e.g. 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ..."></textarea>
+<div class="row"><span class="small">Uses depth up to 16 for speed.</span>
+  <span><button class="secondary" id="cancelPgn" style="display:none">Cancel</button>
+  <button id="analyzePgn">Analyze PGN</button></span></div>
+<div id="progress"><div id="progressFill"></div></div>
+<div id="summary" class="small"></div>
+<div id="moveList"></div>
+<div class="legend" id="legend" style="display:none">
+  <span class="best">&#10003; best</span> &middot; <span class="inacc">?! inaccuracy</span> &middot;
+  <span class="mistake">? mistake</span> &middot; <span class="blunder">?? blunder</span> &middot; click a move to view it
+</div>
+
+<p class="small">Stockfish 19 lite-single (WASM), fully offline. For analysis, puzzles and learning only &mdash; using an engine in live rated games breaks Chess.com fair-play rules and can get your account banned.</p>
+<script src="chess.js"></script>
+<script src="popup.js"></script>
+</body></html>
