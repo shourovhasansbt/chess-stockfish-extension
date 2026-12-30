@@ -147,8 +147,9 @@ function setEvalBar(r) {
 function showResult(r, fen) {
   if (!r) return;
   const san = r.bestmove ? C.uciToSan(fen, r.bestmove) : null;
+  const turn = (fen || '').split(' ')[1] === 'b' ? 'Black' : 'White';
   $('result').innerHTML =
-    (san ? 'Best move: <b>' + san + '</b> <span class="small">(' + r.bestmove + ')</span>' : 'No legal move (game over)') +
+    (san ? turn + ' to move — Best move: <b>' + san + '</b> <span class="small">(' + r.bestmove + ')</span>' : 'No legal move (game over)') +
     '<br>Eval: <b>' + fmtEvalLong(r) + '</b> · depth ' + r.depth +
     (r.pv && r.pv.length > 1 ? '<br><span class="small">Line: ' + pvToSan(fen, r.pv.slice(0, 8)) + '</span>' : '');
   setEvalBar(r);
@@ -168,10 +169,16 @@ function pvToSan(fen, pv) {
 }
 
 // ---------- engine ----------
-async function analyze(fen, depth) {
-  const res = await chrome.runtime.sendMessage({ type: 'analyze', fen, depth });
-  if (!res || !res.ok) throw new Error((res && res.error) || 'No engine response');
-  return res.result;
+async function analyze(fen, depth, maxTimeMs) {
+  // The Chess.com content script shares this engine; if its newer search
+  // supersedes ours, retry instead of showing a stale/empty result.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const res = await chrome.runtime.sendMessage(
+      { type: 'analyze', fen, depth, maxTimeMs: maxTimeMs || 0 });
+    if (!res || !res.ok) throw new Error((res && res.error) || 'No engine response');
+    if (!res.result.superseded) return res.result;
+  }
+  throw new Error('Engine busy, please try again');
 }
 
 
@@ -273,12 +280,16 @@ async function onSquareClick(sq) {
   renderBoard();
   renderPiecePanel();
   try {
-    const res = await chrome.runtime.sendMessage({
-      type: 'analyze', fen: view.fen, depth: pieceSel.depth,
-      multipv: moves.length, searchmoves: moves.map(m => m.uci), noStore: true,
-    });
-    if (token !== pieceToken || !pieceSel || pieceSel.fen !== view.fen) return;
-    if (!res || !res.ok) throw new Error((res && res.error) || 'No engine response');
+    let res = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      res = await chrome.runtime.sendMessage({
+        type: 'analyze', fen: view.fen, depth: pieceSel.depth,
+        multipv: moves.length, searchmoves: moves.map(m => m.uci), noStore: true,
+      });
+      if (token !== pieceToken || !pieceSel || pieceSel.fen !== view.fen) return;
+      if (!res || !res.ok) throw new Error((res && res.error) || 'No engine response');
+      if (!res.result.superseded) break;
+    }
     const byMove = {};
     (res.result.lines || []).forEach(l => { byMove[l.move] = l; });
     const rows = moves.map(m => Object.assign({}, m, byMove[m.uci] || { evalCp: null, mate: null, pv: [] }));
@@ -311,7 +322,7 @@ async function analyzeFen(fen) {
   renderBoard();
   $('result').textContent = 'Calculating…';
   try {
-    const r = await analyze(fen, +$('depth').value);
+    const r = await analyze(fen, +$('depth').value, 12000);
     view.bestmove = r.bestmove;
     renderBoard();
     showResult(r, fen);
@@ -428,7 +439,7 @@ async function analyzePgn() {
       const fen = i === 0 ? game.startFen : game.moves[i - 1].fenAfter;
       $('progressFill').style.width = Math.round(i / (game.moves.length + 1) * 100) + '%';
       $('result').textContent = 'Analyzing position ' + (i + 1) + ' of ' + (game.moves.length + 1) + ' (depth ' + depth + ')…';
-      analyses[i] = await analyze(fen, depth);
+      analyses[i] = await analyze(fen, depth, 8000);
       renderMoveList(); renderSummary();
       if (ply === i) goToPly(i);
     }

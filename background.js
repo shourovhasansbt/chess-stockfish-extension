@@ -26,8 +26,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const res = await chrome.runtime.sendMessage({
           type: 'engine-analyze', fen: msg.fen, depth: msg.depth || 18,
           multipv: msg.multipv || 1, searchmoves: msg.searchmoves || [],
+          maxTimeMs: msg.maxTimeMs || 0,
         });
-        if (res && res.ok && !msg.noStore) {
+        if (res && res.ok && !msg.noStore && !(res.result && res.result.superseded)) {
           await chrome.storage.local.set({ lastResult: { ...res.result, fen: msg.fen, at: Date.now() } });
         }
         sendResponse(res);

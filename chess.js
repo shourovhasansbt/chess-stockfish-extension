@@ -299,5 +299,93 @@
     } catch (e) { return uci; }
   }
 
-  global.ChessLogic = { START_FEN, parseFen, toFen, legalMoves, applyMove, parseSan, parsePgn, moveToSan, moveUci, uciToSan, sqName, sqIndex, fileOf, rankOf };
+  function inCheck(pos, color) {
+    const king = pos.board.indexOf(color === 'w' ? 'K' : 'k');
+    return king >= 0 && attacked(pos.board, king, color !== 'w');
+  }
+
+  // --- Side-to-move inference for a scraped board (e.g. Chess.com) ---
+  // pieces: map "file,rank" (1-8,1-8) -> piece char ('P' white, 'p' black).
+  // No single DOM signal is reliable on Chess.com: the move list may be
+  // duplicated/virtualized or use new class names, and the active-clock
+  // class may not match. So combine independent signals and let a king
+  // in check (a hard rule of legal positions) override everything.
+  const SAN_RE = /^(O-O|O-O-O|0-0|0-0-0|[KQRBN]([a-h]|[1-8]|[a-h][1-8])?x?[a-h][1-8]|[a-h](x[a-h])?[1-8](=[QRBN])?)[+#]?[!?]*$/;
+  function isSanText(text) {
+    const first = String(text || '').trim().split(/\s+/)[0] || '';
+    return SAN_RE.test(first);
+  }
+  function countSanTexts(texts) {
+    return (texts || []).filter(isSanText).length;
+  }
+
+  function piecesToBoard(pieces) {
+    const board = new Array(64).fill(null);
+    for (const key of Object.keys(pieces || {})) {
+      const [f, r] = key.split(',').map(Number);
+      if (f >= 1 && f <= 8 && r >= 1 && r <= 8) board[idx(f - 1, r - 1)] = pieces[key];
+    }
+    return board;
+  }
+
+  // signals: { pieces, highlights: [{square:'e4', check:bool}], clockTurn,
+  //            moveListPly (null = unknown), prevPieces, prevTurn }
+  function inferTurn(signals) {
+    const s = signals || {};
+    const pieces = s.pieces || {};
+    const board = piecesToBoard(pieces);
+    // Hard constraint: in a legal position the king in check is to move.
+    const whiteCheck = board.includes('K') && attacked(board, board.indexOf('K'), false);
+    const blackCheck = board.includes('k') && attacked(board, board.indexOf('k'), true);
+    if (whiteCheck !== blackCheck)
+      return { turn: whiteCheck ? 'w' : 'b', source: 'check' };
+
+    const votes = { w: 0, b: 0 };
+    const add = (turn, weight) => { if (turn === 'w' || turn === 'b') votes[turn] += weight; };
+
+    // Last-move highlight squares: the occupied one holds the piece that
+    // just moved, so the other side is to move. A check highlight sits on
+    // the king that must move.
+    const highlights = (s.highlights || []).filter(h => h && /^[a-h][1-8]$/.test(h.square));
+    for (const h of highlights) {
+      if (!h.check) continue;
+      const p = pieces[(h.square.charCodeAt(0) - 96) + ',' + h.square[1]];
+      if (p) add(isWhite(p) ? 'w' : 'b', 4);
+    }
+    const occupied = highlights.filter(h => !h.check)
+      .map(h => pieces[(h.square.charCodeAt(0) - 96) + ',' + h.square[1]])
+      .filter(Boolean);
+    if (occupied.length === 1) add(isWhite(occupied[0]) ? 'b' : 'w', 3);
+
+    add(s.clockTurn, 2);
+    if (s.moveListPly !== null && s.moveListPly !== undefined)
+      add(s.moveListPly % 2 === 0 ? 'w' : 'b', s.moveListPly > 0 ? 2 : 1);
+
+    // Board diff vs the previous distinct position we saw.
+    if (s.prevPieces) {
+      const arrived = new Set();
+      let changed = false;
+      const keys = new Set([...Object.keys(pieces), ...Object.keys(s.prevPieces)]);
+      for (const key of keys) {
+        if (pieces[key] === s.prevPieces[key]) continue;
+        changed = true;
+        if (pieces[key]) arrived.add(isWhite(pieces[key]) ? 'w' : 'b');
+      }
+      if (changed && arrived.size === 1)
+        add(arrived.has('w') ? 'b' : 'w', 2);       // one side just moved
+      else if (changed && arrived.size === 2)
+        add(s.prevTurn, 1);                          // two plies (or navigation): weak
+      else if (!changed)
+        add(s.prevTurn, 1);                          // same board: stay stable
+    }
+
+    if (votes.w === 0 && votes.b === 0)
+      return { turn: s.prevTurn === 'b' ? 'b' : 'w', source: 'default' };
+    // Tie-break toward the stronger signals already weighted above; on an
+    // exact tie prefer the clock/move-list result over the diff guess by
+    // keeping White only when nothing says Black.
+    return { turn: votes.b > votes.w ? 'b' : 'w', source: 'votes', votes };
+  }
+
+  global.ChessLogic = { START_FEN, parseFen, toFen, legalMoves, applyMove, parseSan, parsePgn, moveToSan, moveUci, uciToSan, sqName, sqIndex, fileOf, rankOf, inCheck, isSanText, countSanTexts, inferTurn };
 })(typeof window !== 'undefined' ? window : globalThis);

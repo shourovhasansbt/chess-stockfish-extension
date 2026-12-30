@@ -4,6 +4,9 @@
   const C = window.ChessLogic;
   const PIECE_NAME = { K: 'King', Q: 'Queen', R: 'Rook', B: 'Bishop', N: 'Knight', P: 'Pawn' };
   let enabled = true, depth = 18, lastFen = '', analyzing = false, panel, svg;
+  let analyzingFen = '', stopSentForFen = '';
+  // Previous distinct board seen, for side-to-move inference (see chess.js inferTurn)
+  let boardState = { key: '', pieces: null, turn: null, priorPieces: null, priorTurn: null };
   let lastNormal = null;  // {fen, html, result}
   let pieceMode = null;   // {fen, square, piece, turn, moves, rows, selected, depth}
   let pieceToken = 0;
@@ -42,23 +45,81 @@
     return map;
   }
 
-  function sideToMove(board) {
-    // From the move-list ply count: even = White to move
-    const moves = document.querySelectorAll(
-      '.vertical-move-list .node, .move-list .node, [class*="move-list"] [class*="node"], .moves .move .node'
-    );
-    const ply = [...moves].filter(m => m.textContent.trim()).length;
-    if (ply > 0) return ply % 2 === 0 ? 'w' : 'b';
-    // Fallback: whichever clock is active
-    const clocks = document.querySelectorAll('.clock-component, [class*="clock"]');
+  // --- Side-to-move signals (combined in ChessLogic.inferTurn) ---
+  // The old code trusted only the move-list ply count, falling back to the
+  // clock and finally to White. If the move-list selector matched a
+  // duplicated list (ply always even) or matched nothing and the clock
+  // class did not contain active/turn, it always said White — so Black's
+  // best move never appeared. Now every signal votes.
+  function highlightSignals(board) {
+    const out = [];
+    board.querySelectorAll('.highlight').forEach((el) => {
+      const cls = [...el.classList];
+      if (cls.some(c => /premove|selected/.test(c))) return;
+      const sq = cls.find(c => /^square-\d{2}$/.test(c));
+      if (!sq) return;
+      out.push({
+        square: 'abcdefgh'[+sq[7] - 1] + sq[8],
+        check: cls.some(c => /check/.test(c)),
+      });
+    });
+    return out;
+  }
+
+  function clockTurn(board) {
+    // Only real clock components, not every nested [class*="clock"] element.
+    const clocks = document.querySelectorAll('.clock-component, [class*="clock-component"]');
     for (const c of clocks) {
-      if (/active|turn/.test(c.className)) {
-        const bottom = c.getBoundingClientRect().top > board.getBoundingClientRect().top + board.offsetHeight / 2;
-        const myColor = isFlipped(board) ? 'b' : 'w';
-        return bottom ? myColor : (myColor === 'w' ? 'b' : 'w');
-      }
+      const cls = typeof c.className === 'string' ? c.className : '';
+      if (!/(player-turn|clock-turn|clock-active|active|turn)/.test(cls)) continue;
+      if (/\bclock-white\b/.test(cls)) return 'w';
+      if (/\bclock-black\b/.test(cls)) return 'b';
+      const bottom = c.getBoundingClientRect().top > board.getBoundingClientRect().top + board.offsetHeight / 2;
+      const myColor = isFlipped(board) ? 'b' : 'w';
+      return bottom ? myColor : (myColor === 'w' ? 'b' : 'w');
     }
-    return 'w';
+    return null;
+  }
+
+  function moveListPly() {
+    // Count SAN leaf nodes inside ONE visible move-list container.
+    // Counting across the whole page double-counts duplicated lists
+    // (ply always even => always White to move).
+    const containers = [...document.querySelectorAll(
+      '.vertical-move-list, .move-list, [class*="move-list"]'
+    )].filter(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+    let best = null;
+    for (const box of containers) {
+      const leafTexts = [...box.querySelectorAll('[class*="node"]')]
+        .filter(el => !el.querySelector('[class*="node"]'))
+        .map(el => el.textContent.trim());
+      const ply = C ? C.countSanTexts(leafTexts) : leafTexts.filter(Boolean).length;
+      if (best === null || ply > best) best = ply;
+    }
+    return best; // null = no visible move list
+  }
+
+  function sideToMove(board, pieces) {
+    const key = Object.keys(pieces).sort().map(k => k + pieces[k]).join(' ');
+    if (boardState.key !== key) {
+      boardState.priorPieces = boardState.pieces;
+      boardState.priorTurn = boardState.turn;
+      boardState.key = key;
+      boardState.pieces = pieces;
+    }
+    const result = C.inferTurn({
+      pieces,
+      highlights: highlightSignals(board),
+      clockTurn: clockTurn(board),
+      moveListPly: moveListPly(),
+      prevPieces: boardState.priorPieces,
+      prevTurn: boardState.priorTurn || boardState.turn,
+    });
+    boardState.turn = result.turn;
+    return result.turn;
   }
 
   function toFen(board) {
@@ -80,7 +141,7 @@
     let castle = '';
     if (pieces['5,1'] === 'K') { if (pieces['8,1'] === 'R') castle += 'K'; if (pieces['1,1'] === 'R') castle += 'Q'; }
     if (pieces['5,8'] === 'k') { if (pieces['8,8'] === 'r') castle += 'k'; if (pieces['1,8'] === 'r') castle += 'q'; }
-    return rows.join('/') + ' ' + sideToMove(board) + ' ' + (castle || '-') + ' - 0 1';
+    return rows.join('/') + ' ' + sideToMove(board, pieces) + ' ' + (castle || '-') + ' - 0 1';
   }
 
   function ensureUi(board) {
@@ -156,8 +217,9 @@
     score.textContent = fmtEvalShort(r);
   }
 
-  function normalHtml(r) {
-    return 'Best move: <b>' + r.bestmove + '</b>' +
+  function normalHtml(r, fen) {
+    const turn = (fen || '').split(' ')[1] === 'b' ? 'Black' : 'White';
+    return turn + ' to move — Best move: <b>' + r.bestmove + '</b>' +
       (r.bestmove.length > 4 ? ' (promote ' + r.bestmove[4].toUpperCase() + ')' : '') +
       '<br>Eval: <b>' + fmtEval(r) + '</b> · depth ' + r.depth +
       (r.pv && r.pv.length > 1 ? '<br><span class="sf-pv">' + r.pv.slice(0, 6).join(' ') + '</span>' : '');
@@ -262,12 +324,16 @@
     drawArrows(board, pieceArrows());
     renderPieceList(board);
     try {
-      const res = await chrome.runtime.sendMessage({
-        type: 'analyze', fen, depth: pieceMode.depth,
-        multipv: moves.length, searchmoves: moves.map(m => m.uci), noStore: true,
-      });
-      if (token !== pieceToken || !pieceMode || pieceMode.fen !== fen) return;
-      if (!res || !res.ok) throw new Error((res && res.error) || 'No engine response');
+      let res = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        res = await chrome.runtime.sendMessage({
+          type: 'analyze', fen, depth: pieceMode.depth,
+          multipv: moves.length, searchmoves: moves.map(m => m.uci), noStore: true,
+        });
+        if (token !== pieceToken || !pieceMode || pieceMode.fen !== fen) return;
+        if (!res || !res.ok) throw new Error((res && res.error) || 'No engine response');
+        if (!res.result.superseded) break; // a newer search took the engine: retry
+      }
       const byMove = {};
       (res.result.lines || []).forEach(l => { byMove[l.move] = l; });
       const rows = moves.map(m => Object.assign({}, m, byMove[m.uci] || { evalCp: null, mate: null, pv: [] }));
@@ -301,22 +367,49 @@
     if (!enabled) { panel.style.display = 'none'; if (svg) svg.innerHTML = ''; return; }
     panel.style.display = '';
     const fen = toFen(board);
-    if (!fen || fen === lastFen || analyzing) return;
+    if (!fen) return;
     if (pieceMode && pieceMode.fen !== fen) {
       pieceMode = null; pieceToken++;
       const el = document.getElementById('sf-piece');
       if (el) el.innerHTML = '';
     }
+    if (analyzing) {
+      // Position changed mid-search (e.g. White moved and it is now
+      // Black to move): stop the stale search instead of letting it run
+      // to full depth and block the new side's analysis. The completion
+      // handler below re-ticks for the current position.
+      if (fen !== analyzingFen && stopSentForFen !== analyzingFen) {
+        stopSentForFen = analyzingFen;
+        chrome.runtime.sendMessage({ type: 'engine-stop' }).catch(() => {});
+      }
+      return;
+    }
+    if (fen === lastFen) return;
+    if (pieceMode && pieceMode.fen === fen) { lastFen = fen; return; }
     lastFen = fen;
     analyzing = true;
-    document.getElementById('sf-body').textContent = 'Calculating… depth ' + depth;
+    analyzingFen = fen;
+    stopSentForFen = '';
+    const turnLabel = fen.split(' ')[1] === 'b' ? 'Black' : 'White';
+    document.getElementById('sf-body').textContent =
+      'Calculating ' + turnLabel + ' best move… depth ' + depth;
+    let retryNow = false;
     try {
-      const res = await chrome.runtime.sendMessage({ type: 'analyze', fen, depth });
-      if (fen !== lastFen) return; // position changed
+      // Cap live-board search time so the other side's move is not missed
+      // while a depth-18 search runs; partial-depth result is used.
+      const res = await chrome.runtime.sendMessage(
+        { type: 'analyze', fen, depth, maxTimeMs: 8000 });
       if (!res || !res.ok) throw new Error((res && res.error) || 'No engine response');
       const r = res.result;
+      const currentFen = toFen(board);
+      if (r.superseded || currentFen !== fen) {
+        // Stale result: do not draw it and do not mark this position done.
+        if (!(pieceMode && pieceMode.fen === currentFen)) lastFen = '';
+        retryNow = true;
+        return;
+      }
       if (r.bestmove && r.bestmove !== '(none)') {
-        lastNormal = { fen, html: normalHtml(r), result: r };
+        lastNormal = { fen, html: normalHtml(r, fen), result: r };
         if (!pieceMode) {
           drawArrow(board, r.bestmove);
           document.getElementById('sf-body').innerHTML = lastNormal.html;
@@ -329,7 +422,12 @@
     } catch (e) {
       document.getElementById('sf-body').textContent = 'Error: ' + e.message;
       lastFen = '';
-    } finally { analyzing = false; }
+      setTimeout(tick, 3000); // retry, but not in a tight loop
+    } finally {
+      analyzing = false;
+      analyzingFen = '';
+      if (retryNow) tick();
+    }
   }
 
   function init() {
