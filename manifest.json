@@ -17,6 +17,7 @@
         "content.css"
       ],
       "js": [
+        "chess.js",
         "content.js"
       ],
       "matches": [
@@ -28,7 +29,7 @@
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },
-  "description": "Analyzes Chess.com boards, FEN and PGN games with Stockfish 19 (WASM): best move arrow, evaluation, blunder detection.",
+  "description": "Analyzes Chess.com boards, FEN and PGN games with Stockfish 19 (WASM): best move arrow, big evaluation bar, click any piece to analyze all its legal moves, blunder detection.",
   "host_permissions": [
     "https://www.chess.com/*"
   ],
@@ -44,7 +45,7 @@
     "offscreen",
     "activeTab"
   ],
-  "version": "2.0.0",
+  "version": "2.1.0",
   "web_accessible_resources": [
     {
       "matches": [

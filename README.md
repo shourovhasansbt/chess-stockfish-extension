@@ -2,19 +2,22 @@
 
 Analyzes chess positions with **Stockfish 19 (lite-single, WASM)**. Fully offline — no data leaves your computer.
 
+Developed by **Md Shourov Mia**.
+
 ## Features
 
-1. **Chess.com board analysis** — open any Chess.com board and the extension reads the position, draws a green arrow for the best move, highlights the from/to squares, and shows a panel (bottom-right) with the best move, evaluation, depth, and principal variation. It re-analyzes automatically after every move.
-2. **Board in the popup** — click the extension icon to see the current position on a board with the best-move arrow, an evaluation bar, coordinates, and a Flip button.
-3. **FEN analysis** — paste any FEN in the popup and click **Analyze FEN**. The board shows the position with the best-move arrow, evaluation, and best line. **Start position** loads the initial position.
-4. **PGN game analysis** — paste a full PGN and click **Analyze PGN**. Every position is analyzed move by move (depth up to 16 for speed, with a progress bar and Cancel button). The move list shows each move with its evaluation and a mark:
+1. **Chess.com board analysis** — open any Chess.com board and the extension reads the position, draws a green arrow for the best move, highlights the from/to squares, and shows a panel (bottom-right) with a big evaluation bar, the best move, evaluation, depth, and principal variation. It re-analyzes automatically after every move.
+2. **Piece-wise analysis** — click any piece of the side to move, on the Chess.com board or in the popup, and the extension analyzes **every legal move of that piece** with Stockfish: a table shows each move, its evaluation, and how much it loses versus the piece's best move (marked **Best** and highlighted). Faint arrows show all the piece's moves, a green arrow its best move; click a row in the table to see that move's arrow. Click the piece again (or an empty square on Chess.com) to go back to the normal best-move view.
+3. **Board in the popup** — click the extension icon to see the current position on a board with a big horizontal evaluation bar on top (White/Black labels and the score in the middle), the best-move arrow, coordinates, and a Flip button.
+4. **FEN analysis** — paste any FEN in the popup and click **Analyze FEN**. The board shows the position with the best-move arrow, evaluation, and best line. **Start position** loads the initial position.
+5. **PGN game analysis** — paste a full PGN and click **Analyze PGN**. Every position is analyzed move by move (depth up to 16 for speed, with a progress bar and Cancel button). The move list shows each move with its evaluation and a mark:
    - **✓** best move
    - **?!** inaccuracy (80+ centipawns lost)
    - **?** mistake (150+ centipawns lost)
    - **??** blunder (300+ centipawns lost)
    
    A summary counts blunders/mistakes/inaccuracies for White and Black. Click any move in the list (or use the |< < > >| buttons / arrow keys) to view that position on the board with the engine's best move for it. If a move was a mistake, the panel tells you what the best move was.
-5. **Settings** — enable/disable toggle and a depth slider (8–26, default 18).
+6. **Settings** — enable/disable toggle and a depth slider (8–26, default 18).
 
 All evaluations are from White's perspective (+ means White is better, M3 means White mates in 3, -M3 means Black mates in 3).
 
@@ -30,7 +33,7 @@ To update later, replace the folder contents and click the reload icon on `chrom
 
 ## Publishing (optional)
 
-For your own use, publishing is not required — **Load unpacked** is enough. To publish for everyone, use the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) (one-time $5 developer fee, then upload the zip for review).
+For your own use, publishing is not required — **Load unpacked** is enough. To publish for everyone, use the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) (upload the zip for review).
 
 ## Notes and limitations
 

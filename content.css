@@ -1,8 +1,28 @@
 #sf-panel{position:fixed;right:14px;bottom:14px;z-index:99999;background:#1f2937;color:#f9fafb;
   font:14px/1.45 system-ui,sans-serif;padding:10px 14px;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.45);
-  max-width:300px}
+  width:320px;max-width:92vw}
 #sf-panel b{color:#4ade80}
 #sf-body{margin-top:4px}
 .sf-pv{color:#9ca3af;font-size:12px}
 #sf-arrow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:30}
 wc-chess-board,.board{position:relative}
+#sf-evalbar{height:30px;width:100%;background:#030712;border:1px solid #4b5563;border-radius:7px;
+  position:relative;overflow:hidden;margin:8px 0 4px}
+#sf-evalfill{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(180deg,#fff,#d1d5db);
+  width:50%;transition:width .35s}
+#sf-evalscore{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-size:17px;font-weight:800;color:#fff;mix-blend-mode:difference;pointer-events:none}
+.sf-hint{color:#9ca3af;font-size:11px;margin-top:6px}
+#sf-piece{margin-top:8px}
+#sf-piece:empty{margin-top:0}
+.sf-piece-head{font-weight:700;color:#7dd3fc}
+#sf-piece table{width:100%;border-collapse:collapse;font-size:13px;margin-top:4px;
+  display:block;max-height:230px;overflow-y:auto}
+#sf-piece th{text-align:left;color:#9ca3af;font-size:11px;padding:3px 5px}
+#sf-piece td{padding:3px 5px;border-radius:4px}
+#sf-piece tr.sf-mv{cursor:pointer}
+#sf-piece tr.sf-mv:hover td{background:#374151}
+#sf-piece tr.sf-bestrow td{background:#14532d}
+#sf-piece tr.sf-selected td{background:#7c2d12}
+#sf-piece tr.sf-bestrow.sf-selected td{background:#166534}
+.sf-badge{background:#16a34a;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700}

@@ -25,8 +25,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await ensureOffscreen();
         const res = await chrome.runtime.sendMessage({
           type: 'engine-analyze', fen: msg.fen, depth: msg.depth || 18,
+          multipv: msg.multipv || 1, searchmoves: msg.searchmoves || [],
         });
-        if (res && res.ok) {
+        if (res && res.ok && !msg.noStore) {
           await chrome.storage.local.set({ lastResult: { ...res.result, fen: msg.fen, at: Date.now() } });
         }
         sendResponse(res);

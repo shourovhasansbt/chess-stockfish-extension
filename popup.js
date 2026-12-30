@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 const C = window.ChessLogic;
 const GLYPH = { K: '\u265A', Q: '\u265B', R: '\u265C', B: '\u265D', N: '\u265E', P: '\u265F' };
+const PIECE_NAME = { K: 'King', Q: 'Queen', R: 'Rook', B: 'Bishop', N: 'Knight', P: 'Pawn' };
 
 let flipped = false;
 let view = { fen: C.START_FEN, bestmove: null, lastFrom: null, lastTo: null, label: 'Start position' };
@@ -10,6 +11,8 @@ let analyses = [];      // per position index 0..moves.length : engine result or
 let ply = 0;            // current position index in game
 let cancelFlag = false;
 let busy = false;
+let pieceSel = null;    // {fen, square, piece, turn, moves:[{uci,san,to}], rows:null|[], selected, depth}
+let pieceToken = 0;
 
 // ---------- eval helpers ----------
 function evalCpOf(r) {
@@ -38,6 +41,8 @@ function renderBoard() {
   board.querySelectorAll('.sq').forEach(el => el.remove());
   let pos;
   try { pos = C.parseFen(view.fen); } catch (e) { pos = C.parseFen(C.START_FEN); }
+  const selActive = pieceSel && pieceSel.fen === view.fen;
+  const targetSquares = selActive ? new Set(pieceSel.moves.map(m => m.to)) : new Set();
   for (let ri = 0; ri < 8; ri++) {
     for (let f = 0; f < 8; f++) {
       const file = flipped ? 7 - f : f;
@@ -46,9 +51,19 @@ function renderBoard() {
       const div = document.createElement('div');
       div.className = 'sq ' + ((file + rank) % 2 === 1 ? 'light' : 'dark');
       if (sq === view.lastFrom || sq === view.lastTo) div.classList.add('hl');
+      if (selActive && sq === pieceSel.square) div.classList.add('sel');
+      div.dataset.square = sq;
+      div.title = sq;
       div.style.left = (f * 40) + 'px';
       div.style.top = (ri * 40) + 'px';
       const piece = pos.board[(7 - rank) * 8 + file];
+      if (piece && (piece === piece.toUpperCase()) === (pos.turn === 'w')) div.classList.add('clickable');
+      div.onclick = () => onSquareClick(sq);
+      if (targetSquares.has(sq)) {
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        div.appendChild(dot);
+      }
       if (piece) {
         const span = document.createElement('span');
         span.textContent = GLYPH[piece.toUpperCase()];
@@ -72,7 +87,20 @@ function renderBoard() {
       board.appendChild(div);
     }
   }
-  drawArrow(view.bestmove);
+  if (selActive && pieceSel.rows && pieceSel.rows.length) {
+    // faint arrows for every move of the piece, green for its best, orange for the selected row
+    const arrows = [...pieceSel.rows].reverse().map((r, i) => ({
+      uci: r.uci,
+      color: r.uci === pieceSel.selected ? 'rgba(249,115,22,.95)'
+        : i === pieceSel.rows.length - 1 ? 'rgba(21,128,61,.95)' : 'rgba(56,189,248,.45)',
+      width: r.uci === pieceSel.selected || i === pieceSel.rows.length - 1 ? 17 : 9,
+    }));
+    drawArrows(arrows);
+  } else if (selActive) {
+    drawArrows(pieceSel.moves.map(m => ({ uci: m.uci, color: 'rgba(56,189,248,.5)', width: 9 })));
+  } else {
+    drawArrow(view.bestmove);
+  }
   $('posLabel').textContent = view.label;
 }
 
@@ -81,25 +109,39 @@ function squareXY(sq) {
   if (flipped) { file = 7 - file; rank = 7 - rank; }
   return [file * 100 + 50, (7 - rank) * 100 + 50];
 }
-function drawArrow(uci) {
+function drawArrows(arrows) {
   const svg = $('arrow');
-  if (!uci || uci.length < 4 || uci === '(none)') { svg.innerHTML = ''; return; }
-  const [x1, y1] = squareXY(uci.slice(0, 2));
-  const [x2, y2] = squareXY(uci.slice(2, 4));
-  const hl = (x, y) => `<rect x="${x - 50}" y="${y - 50}" width="100" height="100" fill="rgba(21,128,61,.35)"/>`;
-  svg.innerHTML = hl(x1, y1) + hl(x2, y2) +
-    `<defs><marker id="ah" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto">
-       <path d="M0,0 L4,2 L0,4 z" fill="rgba(21,128,61,.92)"/></marker></defs>
-     <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(21,128,61,.92)"
-           stroke-width="16" stroke-linecap="round" marker-end="url(#ah)"/>`;
+  const list = (arrows || []).filter(a => a.uci && a.uci.length >= 4 && a.uci !== '(none)');
+  if (!list.length) { svg.innerHTML = ''; return; }
+  let defs = '', body = '';
+  list.forEach((a, i) => {
+    const [x1, y1] = squareXY(a.uci.slice(0, 2));
+    const [x2, y2] = squareXY(a.uci.slice(2, 4));
+    defs += `<marker id="ah${i}" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto">
+       <path d="M0,0 L4,2 L0,4 z" fill="${a.color}"/></marker>`;
+    body += `<rect x="${x1 - 50}" y="${y1 - 50}" width="100" height="100" fill="rgba(21,128,61,.22)"/>
+     <rect x="${x2 - 50}" y="${y2 - 50}" width="100" height="100" fill="rgba(21,128,61,.22)"/>
+     <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${a.color}"
+           stroke-width="${a.width || 16}" stroke-linecap="round" marker-end="url(#ah${i})"/>`;
+  });
+  svg.innerHTML = '<defs>' + defs + '</defs>' + body;
+}
+function drawArrow(uci) {
+  drawArrows(uci ? [{ uci, color: 'rgba(21,128,61,.92)', width: 16 }] : []);
 }
 
 function setEvalBar(r) {
   const cp = evalCpOf(r);
-  if (cp === null) { $('evalFill').style.height = '50%'; $('evalText').textContent = '—'; return; }
+  if (cp === null) {
+    $('evalFill').style.width = '50%';
+    $('evalScore').textContent = '—';
+    $('evalAdv').textContent = 'Evaluation';
+    return;
+  }
   const pct = 50 + 50 * (2 / (1 + Math.exp(-cp / 350)) - 1);
-  $('evalFill').style.height = pct.toFixed(1) + '%';
-  $('evalText').textContent = fmtEval(r);
+  $('evalFill').style.width = pct.toFixed(1) + '%';
+  $('evalScore').textContent = fmtEval(r);
+  $('evalAdv').textContent = cp > 25 ? 'White is better' : cp < -25 ? 'Black is better' : 'Equal';
 }
 
 function showResult(r, fen) {
@@ -132,11 +174,137 @@ async function analyze(fen, depth) {
   return res.result;
 }
 
+
+// ---------- piece-wise analysis ----------
+function clearPieceSelection(rerender) {
+  pieceSel = null;
+  pieceToken++;
+  $('piecePanel').style.display = 'none';
+  $('piecePanel').innerHTML = '';
+  if (rerender !== false) renderBoard();
+}
+
+function pieceTitle() {
+  return (pieceSel.turn === 'w' ? 'White ' : 'Black ') +
+    PIECE_NAME[pieceSel.piece.toUpperCase()] + ' on ' + pieceSel.square;
+}
+
+function renderPiecePanel(message) {
+  const el = $('piecePanel');
+  if (!pieceSel && !message) { el.style.display = 'none'; return; }
+  el.style.display = 'block';
+  if (message) {
+    el.innerHTML = '<div class="head"><span>Piece analysis</span>' +
+      '<button class="close" id="pieceClose">×</button></div><div>' + message + '</div>';
+  } else if (!pieceSel.rows) {
+    el.innerHTML = '<div class="head"><span>' + pieceTitle() + '</span>' +
+      '<button class="close" id="pieceClose">×</button></div>' +
+      '<div>Analyzing ' + pieceSel.moves.length + ' legal move' +
+      (pieceSel.moves.length === 1 ? '' : 's') + ' at depth ' + pieceSel.depth + '…</div>';
+  } else {
+    const bestCp = evalCpOf(pieceSel.rows[0]);
+    let html = '<div class="head"><span>' + pieceTitle() + ' — ' +
+      pieceSel.rows.length + ' legal move' + (pieceSel.rows.length === 1 ? '' : 's') + '</span>' +
+      '<button class="close" id="pieceClose">×</button></div>' +
+      '<table><tr><th>Move</th><th>Eval</th><th>Loss vs best</th><th></th></tr>';
+    pieceSel.rows.forEach((r, i) => {
+      const cp = evalCpOf(r);
+      let loss = '—';
+      if (cp !== null && bestCp !== null) {
+        const lost = pieceSel.turn === 'w' ? bestCp - cp : cp - bestCp;
+        loss = i === 0 ? '0.00' : (lost / 100).toFixed(2);
+      }
+      html += '<tr class="mv' + (i === 0 ? ' bestRow' : '') +
+        (r.uci === pieceSel.selected ? ' selected' : '') + '" data-uci="' + r.uci + '">' +
+        '<td><b>' + r.san + '</b></td><td>' + fmtEval(r) + '</td><td>' + loss + '</td>' +
+        '<td>' + (i === 0 ? '<span class="badge">Best</span>' : '') + '</td></tr>';
+    });
+    html += '</table><div class="small">Depth ' + pieceSel.depth +
+      ' · eval from White perspective · click a move to see its arrow</div>';
+    el.innerHTML = html;
+    el.querySelectorAll('tr.mv').forEach(tr => tr.onclick = () => {
+      pieceSel.selected = tr.dataset.uci;
+      const row = pieceSel.rows.find(r => r.uci === tr.dataset.uci);
+      renderBoard();
+      renderPiecePanel();
+      if (row) setEvalBar(row);
+    });
+  }
+  const close = $('pieceClose');
+  if (close) close.onclick = () => clearPieceSelection();
+}
+
+function pieceDepth(moveCount) {
+  // Many legal moves (e.g. a queen) at high depth would take too long with MultiPV
+  const cap = moveCount <= 6 ? 15 : moveCount <= 12 ? 13 : moveCount <= 20 ? 12 : 11;
+  return Math.min(+$('depth').value, cap);
+}
+
+async function onSquareClick(sq) {
+  if (busy) { renderPiecePanel('Wait for the PGN analysis to finish first.'); return; }
+  let pos;
+  try { pos = C.parseFen(view.fen); } catch (e) { return; }
+  const piece = pos.board[C.sqIndex(sq)];
+  if (pieceSel && pieceSel.square === sq && pieceSel.fen === view.fen) {
+    clearPieceSelection();
+    return;
+  }
+  if (!piece || (piece === piece.toUpperCase()) !== (pos.turn === 'w')) {
+    clearPieceSelection(false);
+    renderBoard();
+    renderPiecePanel('It is ' + (pos.turn === 'w' ? 'White' : 'Black') +
+      ' to move — click a ' + (pos.turn === 'w' ? 'White' : 'Black') +
+      ' piece to analyze all its legal moves.');
+    return;
+  }
+  const moves = C.legalMoves(pos)
+    .filter(m => C.sqName(m.from) === sq)
+    .map(m => ({ uci: C.moveUci(m), san: C.moveToSan(pos, m), to: C.sqName(m.to) }));
+  pieceSel = {
+    fen: view.fen, square: sq, piece, turn: pos.turn, moves,
+    rows: null, selected: null, depth: pieceDepth(moves.length),
+  };
+  if (!moves.length) {
+    renderBoard();
+    renderPiecePanel(pieceTitle() + ' has no legal moves in this position.');
+    return;
+  }
+  const token = ++pieceToken;
+  renderBoard();
+  renderPiecePanel();
+  try {
+    const res = await chrome.runtime.sendMessage({
+      type: 'analyze', fen: view.fen, depth: pieceSel.depth,
+      multipv: moves.length, searchmoves: moves.map(m => m.uci), noStore: true,
+    });
+    if (token !== pieceToken || !pieceSel || pieceSel.fen !== view.fen) return;
+    if (!res || !res.ok) throw new Error((res && res.error) || 'No engine response');
+    const byMove = {};
+    (res.result.lines || []).forEach(l => { byMove[l.move] = l; });
+    const rows = moves.map(m => Object.assign({}, m, byMove[m.uci] || { evalCp: null, mate: null, pv: [] }));
+    rows.sort((a, b) => {
+      const ca = evalCpOf(a), cb = evalCpOf(b);
+      if (ca === null) return 1;
+      if (cb === null) return -1;
+      return pieceSel.turn === 'w' ? cb - ca : ca - cb;
+    });
+    pieceSel.rows = rows;
+    pieceSel.selected = rows[0].uci;
+    renderBoard();
+    renderPiecePanel();
+    setEvalBar(rows[0]);
+  } catch (e) {
+    if (token !== pieceToken) return;
+    renderPiecePanel('Error: ' + e.message);
+  }
+}
+
 // ---------- FEN ----------
 async function analyzeFen(fen) {
   let pos;
   try { pos = C.parseFen(fen); } catch (e) { $('result').textContent = 'Error: ' + e.message; return; }
   fen = C.toFen(pos);
+  clearPieceSelection(false);
   game = null; analyses = []; ply = 0;
   $('moveList').style.display = 'none'; $('legend').style.display = 'none'; $('summary').textContent = '';
   view = { fen, bestmove: null, lastFrom: null, lastTo: null, label: (pos.turn === 'w' ? 'White' : 'Black') + ' to move' };
@@ -207,6 +375,7 @@ function renderSummary() {
 
 function goToPly(n) {
   if (!game) return;
+  clearPieceSelection(false);
   ply = Math.max(0, Math.min(game.moves.length, n));
   const fen = ply === 0 ? game.startFen : game.moves[ply - 1].fenAfter;
   const mv = ply > 0 ? game.moves[ply - 1] : null;

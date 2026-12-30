@@ -12,18 +12,27 @@
   textarea{width:100%;box-sizing:border-box;background:#1f2937;color:#f9fafb;border:1px solid #374151;border-radius:6px;padding:6px;font:12px monospace}
   .small{color:#9ca3af;font-size:12px}
   label.small{display:block;margin:10px 0 4px}
-  #boardWrap{display:flex;gap:8px;align-items:stretch}
+  #evalWrap{margin:10px 0 8px}
+  #evalLabels{display:flex;justify-content:space-between;font-size:12px;color:#9ca3af;margin-bottom:4px}
+  #evalAdv{color:#d1d5db;font-weight:600}
+  #evalBar{height:38px;width:100%;background:#030712;border:1px solid #4b5563;border-radius:8px;position:relative;overflow:hidden}
+  #evalFill{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(180deg,#ffffff,#d1d5db);width:50%;transition:width .35s}
+  #evalScore{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    font-size:21px;font-weight:800;color:#ffffff;mix-blend-mode:difference;pointer-events:none}
+  #boardWrap{display:flex;justify-content:center}
   #board{position:relative;width:320px;height:320px;flex:none;border-radius:6px;overflow:hidden}
   .sq{position:absolute;width:40px;height:40px;display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1;user-select:none}
+  .sq.clickable{cursor:pointer}
+  .sq.clickable:hover{box-shadow:inset 0 0 0 3px rgba(56,189,248,.8)}
   .light{background:#f0d9b5}.dark{background:#b58863}
   .sq.hl{box-shadow:inset 0 0 0 40px rgba(255,213,79,.55)}
+  .sq.sel{box-shadow:inset 0 0 0 4px #0284c7,inset 0 0 0 40px rgba(56,189,248,.45)}
+  .sq .dot{position:absolute;width:13px;height:13px;border-radius:50%;background:rgba(21,128,61,.6);pointer-events:none;z-index:2}
+  .sq .piece-w,.sq .piece-b{position:relative;z-index:1}
   .coord{position:absolute;font-size:9px;font-weight:700;pointer-events:none}
   .piece-w{color:#fff;text-shadow:0 0 2px #000,0 1px 2px #000}
   .piece-b{color:#111;text-shadow:0 0 2px rgba(255,255,255,.6)}
   #arrow{position:absolute;inset:0;width:320px;height:320px;pointer-events:none;z-index:5}
-  #evalBar{width:18px;background:#111;border:1px solid #374151;border-radius:4px;position:relative;overflow:hidden}
-  #evalFill{position:absolute;bottom:0;left:0;right:0;background:#f9fafb;height:50%;transition:height .3s}
-  #evalText{writing-mode:vertical-rl;font-size:11px;color:#9ca3af;text-align:center}
   #result{background:#1f2937;border-radius:8px;padding:9px 11px;margin:10px 0;min-height:40px}
   #nav{display:flex;gap:6px;align-items:center}
   #nav button{padding:5px 10px}
@@ -43,18 +52,32 @@
   #progress{height:6px;background:#374151;border-radius:3px;overflow:hidden;display:none;margin:6px 0}
   #progressFill{height:100%;background:#22c55e;width:0%}
   .legend{font-size:11px;color:#9ca3af;margin-top:6px}
+  #piecePanel{background:#1f2937;border-radius:8px;padding:9px 11px;margin:10px 0;display:none}
+  #piecePanel .head{display:flex;justify-content:space-between;align-items:center;font-weight:700;color:#7dd3fc}
+  #piecePanel .close{background:#374151;padding:2px 9px}
+  #piecePanel table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+  #piecePanel th{text-align:left;color:#9ca3af;font-size:11px;padding:3px 5px}
+  #piecePanel td{padding:4px 5px;border-radius:4px}
+  #piecePanel tr.mv{cursor:pointer}
+  #piecePanel tr.mv:hover td{background:#374151}
+  #piecePanel tr.mv.selected td{background:#7c2d12}
+  #piecePanel tr.mv.bestRow td{background:#14532d}
+  #piecePanel tr.mv.bestRow.selected td{background:#166534}
+  .badge{background:#16a34a;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700}
+  #boardHint{text-align:center;margin:2px 0 0}
 </style></head><body>
 <h1>&#9822; Chess Stockfish Analyzer</h1>
 <div class="row"><label>Extension enabled</label><input type="checkbox" id="enabled"></div>
 <div class="row"><label>Depth: <b id="depthVal">18</b></label><input type="range" id="depth" min="8" max="26" step="1"></div>
 
+<div id="evalWrap">
+  <div id="evalLabels"><span>&#9812; White</span><span id="evalAdv">Evaluation</span><span>Black &#9818;</span></div>
+  <div id="evalBar"><div id="evalFill"></div><div id="evalScore">0.00</div></div>
+</div>
 <div id="boardWrap">
   <div id="board"><svg id="arrow" viewBox="0 0 800 800"></svg></div>
-  <div style="display:flex;flex-direction:column;gap:4px;align-items:center">
-    <div id="evalBar" style="flex:1"><div id="evalFill"></div></div>
-    <div id="evalText">0.00</div>
-  </div>
 </div>
+<p class="small" id="boardHint">Click any piece of the side to move to analyze all its legal moves.</p>
 <div class="row" id="nav">
   <button class="secondary" id="first" title="First position">|&lt;</button>
   <button class="secondary" id="prev" title="Previous move">&lt;</button>
@@ -65,6 +88,7 @@
 </div>
 
 <div id="result">Open a Chess.com board, or analyze a FEN / PGN below.</div>
+<div id="piecePanel"></div>
 
 <label class="small">FEN analysis</label>
 <textarea id="fen" rows="2" placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"></textarea>
